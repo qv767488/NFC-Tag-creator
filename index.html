@@ -1,0 +1,1998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NDEF Studio — NFC Tag Writer & Inspector</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            hardware: {
+              950: '#090b0e',
+              900: '#0f1318',
+              850: '#151a21',
+              800: '#1b222c',
+              700: '#27313f',
+              600: '#374457',
+            },
+            signal: {
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Subtle hardware grid background & custom scrollbars */
+    body {
+      background-color: #090b0e;
+      color: #f1f5f9;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.08), transparent 55%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 28px 28px, 28px 28px;
+    }
+
+    @keyframes pulseRing {
+      0% {
+        transform: scale(0.92);
+        opacity: 0.75;
+      }
+      70% {
+        transform: scale(1.22);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(1.22);
+        opacity: 0;
+      }
+    }
+
+    .nfc-pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f1318;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27313f;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #374457;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- App Root -->
+  <div id="app" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <!-- Top Hardware Header -->
+    <header class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 backdrop-blur-md p-4 sm:p-5 mb-6 shadow-xl">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <!-- Brand & Title -->
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="relative flex items-center justify-center w-12 h-12 rounded-xl bg-hardware-800 border border-sky-500/30 text-sky-400 shrink-0">
+            <!-- NFC Wave SVG Icon -->
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 8.32a7.43 7.43 0 0 1 0 7.36" />
+              <path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58" />
+              <path d="M12.91 4.1a15.91 15.91 0 0 1 .01 15.8" />
+              <path d="M16.37 2a20.16 20.16 0 0 1 0 20" />
+            </svg>
+            <span id="headerStatusDot" class="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-hardware-900"></span>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-semibold tracking-tight text-white">
+                NDEF Studio
+              </h1>
+              <span class="font-mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-hardware-800 text-slate-300 border border-hardware-700">
+                Web NFC // NDEFReader
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+              Encode, inspect, write, and log NDEF records on Type 2 / NTAG hardware.
+            </p>
+          </div>
+        </div>
+
+        <!-- Capability Badge & Simulation Mode Toggle -->
+        <div class="flex flex-wrap items-center justify-between sm:justify-end gap-3 pt-3 lg:pt-0 border-t lg:border-t-0 border-hardware-800">
+          <div id="nfcCapabilityPill" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium bg-hardware-800 border border-hardware-700 text-slate-300">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span>Checking Web NFC...</span>
+          </div>
+
+          <label for="simModeToggle" class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-hardware-800 hover:bg-hardware-700/70 border border-hardware-700 cursor-pointer transition select-none">
+            <input type="checkbox" id="simModeToggle" class="sr-only peer" />
+            <div class="relative w-9 h-5 bg-hardware-950 peer-focus:outline-none rounded-full peer border border-hardware-600 peer-checked:bg-sky-600 peer-checked:border-sky-500 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-200 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-4"></div>
+            <span class="text-xs font-medium text-slate-200">Simulate / Demo Mode</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Browser & Requirement Notice Banner -->
+      <div id="environmentBanner" class="mt-4 rounded-xl bg-hardware-850/90 border border-hardware-700/80 px-3.5 py-2.5 text-xs text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="flex items-start sm:items-center gap-2.5">
+          <svg class="w-4 h-4 text-sky-400 shrink-0 mt-0.5 sm:mt-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+          <span id="environmentBannerText">
+            <strong>Requirement:</strong> Web NFC requires a secure <strong>HTTPS</strong> context (or localhost) and is primarily supported on <strong>Chrome for Android</strong>. Enable <strong>Simulate / Demo Mode</strong> anytime to test encoding, byte budgets, and read/write flows.
+          </span>
+        </div>
+        <span id="contextBadge" class="font-mono text-[11px] px-2 py-0.5 rounded bg-hardware-900 border border-hardware-700 text-slate-400 self-start sm:self-auto shrink-0">
+          HTTPS CHECK
+        </span>
+      </div>
+    </header>
+
+    <!-- Main 12-Column Workbench -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left Column: Record Builder & Payload Preview (7 cols) -->
+      <section class="lg:col-span-7 space-y-6">
+        <!-- Record Type Selector & Form Card -->
+        <div class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 p-4 sm:p-6 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-white">NDEF Record Builder</h2>
+              <p class="text-xs text-slate-400">Select a payload template or custom MIME record to construct NDEF records.</p>
+            </div>
+            <button
+              type="button"
+              id="clearFormBtn"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium bg-hardware-800 hover:bg-hardware-700 text-slate-300 border border-hardware-700 transition cursor-pointer"
+            >
+              Reset Fields
+            </button>
+          </div>
+
+          <!-- Record Type Tabs -->
+          <div role="tablist" aria-label="NDEF Record Types" class="grid grid-cols-2 sm:grid-cols-5 gap-2 p-1.5 rounded-xl bg-hardware-950 border border-hardware-800 mb-5">
+            <button
+              type="button"
+              role="tab"
+              data-record-type="url"
+              aria-selected="true"
+              class="record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 bg-sky-600 text-white shadow"
+            >
+              <span>URL / Link</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-record-type="text"
+              aria-selected="false"
+              class="record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-hardware-800/70"
+            >
+              <span>Plain Text</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-record-type="wifi"
+              aria-selected="false"
+              class="record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-hardware-800/70"
+            >
+              <span>Wi-Fi</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-record-type="vcard"
+              aria-selected="false"
+              class="record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-hardware-800/70"
+            >
+              <span>vCard</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-record-type="mime"
+              aria-selected="false"
+              class="record-tab col-span-2 sm:col-span-1 px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-hardware-800/70"
+            >
+              <span>JSON / MIME</span>
+            </button>
+          </div>
+
+          <!-- Dynamic Form Panels -->
+          <div id="recordFormContainer" class="space-y-4">
+            <!-- 1. URL Panel -->
+            <div id="panel-url" class="record-panel space-y-4">
+              <div>
+                <label for="urlInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                  Target URL <span class="text-slate-500 font-normal">(NDEF `url` record)</span>
+                </label>
+                <input
+                  type="url"
+                  id="urlInput"
+                  placeholder="https://example.com/menu"
+                  value="https://developer.mozilla.org/en-US/docs/Web/API/Web_NFC_API"
+                  class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                />
+                <p class="text-[11px] text-slate-400 mt-1.5">
+                  Tip: Short URLs or deep links use fewer NDEF payload bytes on smaller tags like NTAG213.
+                </p>
+              </div>
+            </div>
+
+            <!-- 2. Plain Text Panel -->
+            <div id="panel-text" class="record-panel hidden space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div class="sm:col-span-3">
+                  <label for="textLangInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Language Tag <span class="text-slate-500 font-normal">(ISO 639, e.g., en, es, ja)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="textLangInput"
+                    maxlength="8"
+                    value="en"
+                    placeholder="en"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                  />
+                </div>
+                <div class="flex items-end">
+                  <div class="w-full rounded-xl bg-hardware-850 border border-hardware-800 px-3 py-2 text-xs text-slate-400 font-mono">
+                    Type: <span class="text-sky-400">text</span>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label for="textContentInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                  Text Message
+                </label>
+                <textarea
+                  id="textContentInput"
+                  rows="4"
+                  placeholder="Enter plain text message for the NFC tag..."
+                  class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition"
+                >Lab bench 04 — Calibration due every 90 days.</textarea>
+              </div>
+            </div>
+
+            <!-- 3. Wi-Fi Panel -->
+            <div id="panel-wifi" class="record-panel hidden space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="wifiSsidInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Network Name (SSID)
+                  </label>
+                  <input
+                    type="text"
+                    id="wifiSsidInput"
+                    value="StudioGuest_5G"
+                    placeholder="MyWiFiNetwork"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label for="wifiAuthSelect" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Security / Encryption
+                  </label>
+                  <select
+                    id="wifiAuthSelect"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white outline-none transition"
+                  >
+                    <option value="WPA" selected>WPA / WPA2 / WPA3</option>
+                    <option value="WEP">WEP</option>
+                    <option value="nopass">None (Open)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div class="sm:col-span-2">
+                  <label for="wifiPasswordInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Password
+                  </label>
+                  <div class="relative">
+                    <input
+                      type="password"
+                      id="wifiPasswordInput"
+                      value="SignalBoost2026!"
+                      placeholder="Network password"
+                      class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 pr-16 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                    />
+                    <button
+                      type="button"
+                      id="toggleWifiPassBtn"
+                      class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white hover:bg-hardware-800 transition cursor-pointer"
+                    >
+                      Show
+                    </button>
+                  </div>
+                </div>
+                <label class="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-hardware-950 border border-hardware-800 cursor-pointer select-none">
+                  <input type="checkbox" id="wifiHiddenCheckbox" class="rounded border-hardware-600 bg-hardware-800 text-sky-500 focus:ring-sky-500/30" />
+                  <span class="text-xs font-medium text-slate-300">Hidden SSID</span>
+                </label>
+              </div>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                <label for="wifiEncodeMode" class="text-xs text-slate-400">
+                  Encoding format:
+                </label>
+                <select
+                  id="wifiEncodeMode"
+                  class="rounded-xl bg-hardware-950 border border-hardware-700 px-3 py-1.5 text-xs text-slate-200 outline-none"
+                >
+                  <option value="text" selected>NDEF Text Record (`WIFI:T:...;S:...;P:...;H:...;;`)</option>
+                  <option value="mime">NDEF MIME Record (`application/vnd.wfa.wsc`)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 4. vCard Panel -->
+            <div id="panel-vcard" class="record-panel hidden space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="vcardNameInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    id="vcardNameInput"
+                    value="Alex Rivera"
+                    placeholder="Jordan Taylor"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition"
+                  />
+                </div>
+                <div>
+                  <label for="vcardOrgInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Organization & Title
+                  </label>
+                  <input
+                    type="text"
+                    id="vcardOrgInput"
+                    value="Northstar Hardware — Systems Eng"
+                    placeholder="Company — Role"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition"
+                  />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="vcardPhoneInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    id="vcardPhoneInput"
+                    value="+1-555-019-2834"
+                    placeholder="+1-555-010-0000"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                  />
+                </div>
+                <div>
+                  <label for="vcardEmailInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    id="vcardEmailInput"
+                    value="alex@northstar-hw.example"
+                    placeholder="name@example.com"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label for="vcardUrlInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                  Website / Portfolio URL
+                </label>
+                <input
+                  type="url"
+                  id="vcardUrlInput"
+                  value="https://northstar-hw.example"
+                  placeholder="https://example.com"
+                  class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                />
+              </div>
+            </div>
+
+            <!-- 5. Custom JSON / MIME Panel -->
+            <div id="panel-mime" class="record-panel hidden space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex-1">
+                  <label for="mimeTypeInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                    MIME / Media Type <span class="text-slate-500 font-normal">(NDEF `mime` record)</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="mimeTypeInput"
+                    value="application/json"
+                    placeholder="application/json"
+                    class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition font-mono"
+                  />
+                </div>
+                <div class="sm:pt-6">
+                  <button
+                    type="button"
+                    id="formatJsonBtn"
+                    class="w-full sm:w-auto px-3 py-2 rounded-xl text-xs font-medium bg-hardware-800 hover:bg-hardware-700 text-sky-300 border border-hardware-700 transition cursor-pointer"
+                  >
+                    Minify / Format JSON
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label for="mimePayloadInput" class="block text-xs font-medium text-slate-300 mb-1.5">
+                  Payload Body
+                </label>
+                <textarea
+                  id="mimePayloadInput"
+                  rows="5"
+                  class="w-full rounded-xl bg-hardware-950 border border-hardware-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 px-3.5 py-2.5 text-xs sm:text-sm text-sky-100 placeholder-slate-500 outline-none transition font-mono"
+                >{"device":"sensor-node-09","zone":"A2","telemetry":true}</textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Capacity & Byte-Size Meter Card -->
+        <div class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 p-4 sm:p-6 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Tag Capacity & NDEF Byte Budget</h2>
+              <p class="text-xs text-slate-400">Select an NTAG preset to verify payload size against usable NDEF memory.</p>
+            </div>
+            <div class="inline-flex items-center gap-1.5 p-1 rounded-xl bg-hardware-950 border border-hardware-800 self-start sm:self-auto">
+              <button type="button" data-preset="144" class="capacity-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium transition cursor-pointer bg-sky-600 text-white">
+                NTAG213 <span class="opacity-80">144B</span>
+              </button>
+              <button type="button" data-preset="504" class="capacity-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium transition cursor-pointer text-slate-400 hover:text-white">
+                NTAG215 <span class="opacity-80">504B</span>
+              </button>
+              <button type="button" data-preset="888" class="capacity-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium transition cursor-pointer text-slate-400 hover:text-white">
+                NTAG216 <span class="opacity-80">888B</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Byte Metrics Row -->
+          <div class="grid grid-cols-3 gap-3 mb-3">
+            <div class="rounded-xl bg-hardware-950/90 border border-hardware-800 p-3">
+              <div class="text-[11px] uppercase tracking-wider text-slate-400">Payload Bytes</div>
+              <div id="payloadByteCount" class="font-mono text-lg sm:text-xl font-semibold text-white mt-0.5">0 B</div>
+            </div>
+            <div class="rounded-xl bg-hardware-950/90 border border-hardware-800 p-3">
+              <div class="text-[11px] uppercase tracking-wider text-slate-400">Tag Capacity</div>
+              <div id="tagCapacityCount" class="font-mono text-lg sm:text-xl font-semibold text-slate-200 mt-0.5">144 B</div>
+            </div>
+            <div class="rounded-xl bg-hardware-950/90 border border-hardware-800 p-3">
+              <div class="text-[11px] uppercase tracking-wider text-slate-400">Remaining</div>
+              <div id="remainingByteCount" class="font-mono text-lg sm:text-xl font-semibold text-emerald-400 mt-0.5">+144 B</div>
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-3 rounded-full bg-hardware-950 border border-hardware-800 overflow-hidden p-0.5">
+            <div id="capacityProgressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-200" style="width: 0%;"></div>
+          </div>
+
+          <!-- Warning / Status Note -->
+          <div id="capacityWarningBox" class="mt-3 hidden rounded-xl bg-rose-950/60 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-200 flex items-center gap-2">
+            <svg class="w-4 h-4 text-rose-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span id="capacityWarningText">Payload exceeds selected tag capacity.</span>
+          </div>
+
+          <!-- Raw Encoded NDEF Preview -->
+          <div class="mt-4 pt-4 border-t border-hardware-800">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-medium text-slate-400">Encoded Record Preview</span>
+              <button
+                type="button"
+                id="copyPayloadBtn"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-hardware-800 hover:bg-hardware-700 text-slate-300 border border-hardware-700 transition cursor-pointer"
+              >
+                <span id="copyPayloadLabel">Copy Payload</span>
+              </button>
+            </div>
+            <pre id="encodedPreviewCode" class="rounded-xl bg-hardware-950 border border-hardware-800 p-3 text-xs font-mono text-sky-200 overflow-x-auto max-h-40 whitespace-pre-wrap break-all"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Hardware Action Deck, Inspector & History Log (5 cols) -->
+      <aside class="lg:col-span-5 space-y-6">
+        <!-- Read / Write Action Console -->
+        <div class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 p-4 sm:p-6 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-white">RF Field Operations</h2>
+              <p class="text-xs text-slate-400">Hold an NDEF tag near the device antenna when prompted.</p>
+            </div>
+            <span id="rfStateBadge" class="font-mono text-[11px] uppercase px-2.5 py-1 rounded-full bg-hardware-800 text-slate-300 border border-hardware-700">
+              IDLE
+            </span>
+          </div>
+
+          <!-- Optional Make Read-Only Toggle -->
+          <div class="rounded-xl bg-hardware-950/80 border border-amber-500/25 p-3.5 mb-4">
+            <label for="makeReadOnlyToggle" class="flex items-start gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="makeReadOnlyToggle"
+                class="mt-0.5 rounded border-amber-500/50 bg-hardware-800 text-amber-500 focus:ring-amber-500/30"
+              />
+              <div class="text-xs">
+                <div class="font-medium text-amber-300">Make Tag Read-Only (`ndef.makeReadOnly()`)</div>
+                <div class="text-slate-400 mt-0.5">
+                  Permanently locks the tag after writing so contents cannot be overwritten or erased.
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              id="writeTagBtn"
+              class="w-full py-3 px-4 rounded-xl font-semibold text-sm bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white shadow-lg shadow-sky-950/60 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+              <span>Write to Tag</span>
+            </button>
+
+            <button
+              type="button"
+              id="readTagBtn"
+              class="w-full py-3 px-4 rounded-xl font-semibold text-sm bg-hardware-800 hover:bg-hardware-700 active:bg-hardware-850 text-slate-100 border border-hardware-600 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span id="readTagBtnLabel">Read Tag</span>
+            </button>
+          </div>
+
+          <!-- Cancel / Stop Active Scan Button -->
+          <button
+            type="button"
+            id="cancelOperationBtn"
+            class="hidden mt-2.5 w-full py-2 px-3 rounded-xl text-xs font-medium bg-rose-950/70 hover:bg-rose-900/70 text-rose-200 border border-rose-500/40 transition cursor-pointer"
+          >
+            Cancel Active NFC Operation
+          </button>
+
+          <!-- Live Status & Feedback Console -->
+          <div id="statusFeedbackBox" class="mt-4 rounded-xl bg-hardware-950 border border-hardware-800 p-4">
+            <div class="flex items-center gap-3">
+              <div class="relative flex items-center justify-center w-9 h-9 rounded-full bg-hardware-850 border border-hardware-700 text-sky-400 shrink-0">
+                <span id="statusPulseRing" class="hidden absolute inset-0 rounded-full bg-sky-400/30 nfc-pulse-ring"></span>
+                <svg id="statusIcon" class="w-4 h-4 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 8.32a7.43 7.43 0 0 1 0 7.36" />
+                  <path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58" />
+                  <path d="M12.91 4.1a15.91 15.91 0 0 1 .01 15.8" />
+                </svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div id="statusTitle" class="text-sm font-medium text-white">Ready</div>
+                <div id="statusMessage" class="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                  Configure an NDEF record on the left, then tap Write to Tag or Read Tag.
+                </div>
+              </div>
+            </div>
+
+            <!-- Simulated Tag Tap Trigger (Visible in Demo / Simulate Mode) -->
+            <div id="simTapControls" class="hidden mt-3.5 pt-3.5 border-t border-hardware-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span class="text-[11px] font-mono text-sky-300">
+                DEMO FIELD ACTIVE
+              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="simSimulateTapBtn"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 transition cursor-pointer"
+                >
+                  Simulate Tag Tap Now
+                </button>
+                <button
+                  type="button"
+                  id="simSimulateErrorBtn"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/30 transition cursor-pointer"
+                >
+                  Simulate RF Error
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inspected Tag Reader Output Card -->
+        <div class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 p-4 sm:p-6 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Tag Inspector</h2>
+              <p class="text-xs text-slate-400">Serial number, record types, and decoded NDEF payloads.</p>
+            </div>
+            <button
+              type="button"
+              id="loadInspectedToBuilderBtn"
+              class="hidden px-2.5 py-1 rounded-lg text-xs font-medium bg-hardware-800 hover:bg-hardware-700 text-sky-300 border border-hardware-700 transition cursor-pointer"
+            >
+              Load into Builder
+            </button>
+          </div>
+
+          <div id="inspectedTagEmpty" class="rounded-xl bg-hardware-950/70 border border-dashed border-hardware-800 p-5 text-center text-xs text-slate-400">
+            No tag scanned yet. Use <strong class="text-slate-200">Read Tag</strong> (or <strong class="text-sky-300">Simulate Tag Tap</strong> in Demo Mode) to inspect a tag.
+          </div>
+
+          <div id="inspectedTagDetails" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-hardware-950 border border-hardware-800 px-3.5 py-2.5 text-xs">
+              <div>
+                <span class="text-slate-400">Serial Number:</span>
+                <span id="inspectedSerial" class="font-mono text-sky-300 ml-1.5">—</span>
+              </div>
+              <span id="inspectedTimestamp" class="font-mono text-[11px] text-slate-500">—</span>
+            </div>
+            <div id="inspectedRecordsList" class="space-y-2.5 max-h-72 overflow-y-auto pr-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Recent Tag Log / Presets Card -->
+        <div class="rounded-2xl bg-hardware-900/90 border border-hardware-700/80 p-4 sm:p-6 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Recent Tag Log & Presets</h2>
+              <p class="text-xs text-slate-400">Saved locally in browser storage for quick reload or re-write.</p>
+            </div>
+            <button
+              type="button"
+              id="clearHistoryBtn"
+              class="px-2.5 py-1 rounded-lg text-xs font-medium bg-hardware-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-200 border border-hardware-700 transition cursor-pointer"
+            >
+              Clear Log
+            </button>
+          </div>
+
+          <div id="historyList" class="space-y-2.5 max-h-80 overflow-y-auto pr-0.5"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    /**
+     * NDEF Studio — Web NFC Tag Writer & Inspector
+     * -------------------------------------------------------------------------
+     * Architecture & State Overview:
+     * 1. Capability Detection: Checks `'NDEFReader' in window` and `window.isSecureContext`,
+     *    updating UI badges and automatically suggesting Demo/Simulate mode if unsupported.
+     * 2. NDEF Record Builder: Constructs standard NDEF record descriptors compatible with
+     *    `NDEFReader.write({ records })` across URL, Text, Wi-Fi, vCard, and MIME/JSON.
+     * 3. Byte Budget Calculator: Computes exact UTF-8 byte lengths of serialized NDEF
+     *    records + standard NDEF TLV overhead and compares against NTAG213/215/216 presets.
+     * 4. Hardware & Simulated RF Engine: Uses real `NDEFReader` when available & not in
+     *    Simulate Mode, or runs a deterministic local simulator for testing on any browser.
+     * 5. Persistence: Stores recent tag entries in `localStorage` with `try/catch` guards.
+     */
+
+    const STORAGE_KEY = 'ndef_studio_recent_tags_v1';
+
+    // Application state
+    const state = {
+      recordType: 'url',
+      capacityBytes: 144, // NTAG213 default
+      simulateMode: false,
+      nfcSupported: 'NDEFReader' in window,
+      isSecureContext: Boolean(window.isSecureContext),
+      operation: null, // null | 'writing' | 'reading'
+      abortController: null,
+      inspectedTag: null, // { serialNumber, timestamp, records }
+      history: [],
+    };
+
+    // Sample simulated tag payload for Read Tag in Demo Mode
+    const DEMO_SCANNED_TAG = {
+      serialNumber: '04:8A:2F:91:5C:61:80',
+      timestamp: new Date().toLocaleTimeString(),
+      records: [
+        {
+          recordType: 'url',
+          mediaType: null,
+          encoding: 'utf-8',
+          lang: null,
+          dataText: 'https://example.com/asset/NTAG215-DEMO',
+        },
+        {
+          recordType: 'text',
+          mediaType: null,
+          encoding: 'utf-8',
+          lang: 'en',
+          dataText: 'Simulated NTAG215 sample record.',
+        },
+      ],
+    };
+
+    // DOM Element References
+    const dom = {
+      headerStatusDot: document.getElementById('headerStatusDot'),
+      nfcCapabilityPill: document.getElementById('nfcCapabilityPill'),
+      simModeToggle: document.getElementById('simModeToggle'),
+      environmentBannerText: document.getElementById('environmentBannerText'),
+      contextBadge: document.getElementById('contextBadge'),
+
+      recordTabs: document.querySelectorAll('.record-tab'),
+      recordPanels: document.querySelectorAll('.record-panel'),
+      clearFormBtn: document.getElementById('clearFormBtn'),
+
+      // Form inputs
+      urlInput: document.getElementById('urlInput'),
+      textLangInput: document.getElementById('textLangInput'),
+      textContentInput: document.getElementById('textContentInput'),
+      wifiSsidInput: document.getElementById('wifiSsidInput'),
+      wifiAuthSelect: document.getElementById('wifiAuthSelect'),
+      wifiPasswordInput: document.getElementById('wifiPasswordInput'),
+      toggleWifiPassBtn: document.getElementById('toggleWifiPassBtn'),
+      wifiHiddenCheckbox: document.getElementById('wifiHiddenCheckbox'),
+      wifiEncodeMode: document.getElementById('wifiEncodeMode'),
+      vcardNameInput: document.getElementById('vcardNameInput'),
+      vcardOrgInput: document.getElementById('vcardOrgInput'),
+      vcardPhoneInput: document.getElementById('vcardPhoneInput'),
+      vcardEmailInput: document.getElementById('vcardEmailInput'),
+      vcardUrlInput: document.getElementById('vcardUrlInput'),
+      mimeTypeInput: document.getElementById('mimeTypeInput'),
+      mimePayloadInput: document.getElementById('mimePayloadInput'),
+      formatJsonBtn: document.getElementById('formatJsonBtn'),
+
+      // Capacity & Preview
+      capacityBtns: document.querySelectorAll('.capacity-btn'),
+      payloadByteCount: document.getElementById('payloadByteCount'),
+      tagCapacityCount: document.getElementById('tagCapacityCount'),
+      remainingByteCount: document.getElementById('remainingByteCount'),
+      capacityProgressBar: document.getElementById('capacityProgressBar'),
+      capacityWarningBox: document.getElementById('capacityWarningBox'),
+      capacityWarningText: document.getElementById('capacityWarningText'),
+      encodedPreviewCode: document.getElementById('encodedPreviewCode'),
+      copyPayloadBtn: document.getElementById('copyPayloadBtn'),
+      copyPayloadLabel: document.getElementById('copyPayloadLabel'),
+
+      // RF Controls & Status
+      rfStateBadge: document.getElementById('rfStateBadge'),
+      makeReadOnlyToggle: document.getElementById('makeReadOnlyToggle'),
+      writeTagBtn: document.getElementById('writeTagBtn'),
+      readTagBtn: document.getElementById('readTagBtn'),
+      readTagBtnLabel: document.getElementById('readTagBtnLabel'),
+      cancelOperationBtn: document.getElementById('cancelOperationBtn'),
+      statusFeedbackBox: document.getElementById('statusFeedbackBox'),
+      statusPulseRing: document.getElementById('statusPulseRing'),
+      statusTitle: document.getElementById('statusTitle'),
+      statusMessage: document.getElementById('statusMessage'),
+      simTapControls: document.getElementById('simTapControls'),
+      simSimulateTapBtn: document.getElementById('simSimulateTapBtn'),
+      simSimulateErrorBtn: document.getElementById('simSimulateErrorBtn'),
+
+      // Inspector
+      inspectedTagEmpty: document.getElementById('inspectedTagEmpty'),
+      inspectedTagDetails: document.getElementById('inspectedTagDetails'),
+      inspectedSerial: document.getElementById('inspectedSerial'),
+      inspectedTimestamp: document.getElementById('inspectedTimestamp'),
+      inspectedRecordsList: document.getElementById('inspectedRecordsList'),
+      loadInspectedToBuilderBtn: document.getElementById('loadInspectedToBuilderBtn'),
+
+      // History
+      historyList: document.getElementById('historyList'),
+      clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+    };
+
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder();
+
+    /**
+     * Escapes special characters required by the standard Wi-Fi QR/NFC string syntax.
+     */
+    function escapeWifiField(value) {
+      return String(value || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/:/g, '\\:');
+    }
+
+    /**
+     * Builds the Wi-Fi configuration string: WIFI:T:WPA;S:MySSID;P:MyPass;H:false;;
+     */
+    function buildWifiString() {
+      const auth = dom.wifiAuthSelect.value || 'WPA';
+      const ssid = escapeWifiField(dom.wifiSsidInput.value.trim());
+      const password = auth === 'nopass' ? '' : escapeWifiField(dom.wifiPasswordInput.value);
+      const hidden = dom.wifiHiddenCheckbox.checked ? 'true' : 'false';
+      return `WIFI:T:${auth};S:${ssid};P:${password};H:${hidden};;`;
+    }
+
+    /**
+     * Builds a clean vCard 3.0 payload from contact fields.
+     */
+    function buildVCardString() {
+      const fullName = (dom.vcardNameInput.value || '').trim();
+      const org = (dom.vcardOrgInput.value || '').trim();
+      const phone = (dom.vcardPhoneInput.value || '').trim();
+      const email = (dom.vcardEmailInput.value || '').trim();
+      const url = (dom.vcardUrlInput.value || '').trim();
+
+      const parts = fullName.split(/\s+/).filter(Boolean);
+      const givenName = parts[0] || '';
+      const familyName = parts.slice(1).join(' ') || '';
+
+      const lines = [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        `N:${familyName};${givenName};;;`,
+        `FN:${fullName || 'Contact'}`,
+      ];
+
+      if (org) lines.push(`ORG:${org}`);
+      if (phone) lines.push(`TEL;TYPE=CELL,VOICE:${phone}`);
+      if (email) lines.push(`EMAIL;TYPE=INTERNET:${email}`);
+      if (url) lines.push(`URL:${url}`);
+      lines.push('END:VCARD');
+
+      return lines.join('\r\n');
+    }
+
+    /**
+     * Builds an NDEF message descriptor (`{ records: [...] }`) ready for `NDEFReader.write()`
+     * as well as a human-readable summary for display and logging.
+     */
+    function buildNdefMessageFromForm() {
+      const type = state.recordType;
+
+      if (type === 'url') {
+        const rawUrl = (dom.urlInput.value || '').trim() || 'https://example.com';
+        return {
+          summaryLabel: rawUrl,
+          category: 'URL',
+          records: [
+            {
+              recordType: 'url',
+              data: rawUrl,
+            },
+          ],
+        };
+      }
+
+      if (type === 'text') {
+        const lang = (dom.textLangInput.value || 'en').trim().slice(0, 8) || 'en';
+        const text = dom.textContentInput.value || '';
+        return {
+          summaryLabel: text.trim() || '(Empty text)',
+          category: 'TEXT',
+          records: [
+            {
+              recordType: 'text',
+              lang,
+              data: text,
+            },
+          ],
+        };
+      }
+
+      if (type === 'wifi') {
+        const wifiStr = buildWifiString();
+        const ssid = (dom.wifiSsidInput.value || '').trim() || 'Wi-Fi';
+        if (dom.wifiEncodeMode.value === 'mime') {
+          return {
+            summaryLabel: `Wi-Fi: ${ssid} (MIME)`,
+            category: 'WIFI',
+            records: [
+              {
+                recordType: 'mime',
+                mediaType: 'application/vnd.wfa.wsc',
+                data: textEncoder.encode(wifiStr),
+              },
+            ],
+          };
+        }
+        return {
+          summaryLabel: `Wi-Fi: ${ssid}`,
+          category: 'WIFI',
+          records: [
+            {
+              recordType: 'text',
+              lang: 'en',
+              data: wifiStr,
+            },
+          ],
+        };
+      }
+
+      if (type === 'vcard') {
+        const vcardStr = buildVCardString();
+        const name = (dom.vcardNameInput.value || '').trim() || 'vCard Contact';
+        return {
+          summaryLabel: `vCard: ${name}`,
+          category: 'VCARD',
+          records: [
+            {
+              recordType: 'mime',
+              mediaType: 'text/vcard',
+              data: textEncoder.encode(vcardStr),
+            },
+          ],
+        };
+      }
+
+      // Custom JSON / MIME
+      const mediaType = (dom.mimeTypeInput.value || 'application/json').trim() || 'application/json';
+      const body = dom.mimePayloadInput.value || '';
+      return {
+        summaryLabel: `${mediaType} (${body.slice(0, 32)}${body.length > 32 ? '…' : ''})`,
+        category: 'MIME',
+        records: [
+          {
+            recordType: 'mime',
+            mediaType,
+            data: textEncoder.encode(body),
+          },
+        ],
+      };
+    }
+
+    /**
+     * Estimates the NDEF byte footprint of a message including NDEF record header
+     * and TLV framing overhead so capacity checks are realistic for Type 2 tags.
+     */
+    function calculateNdefByteSize(message) {
+      let recordsTotal = 0;
+
+      for (const rec of message.records || []) {
+        let payloadBytes = 0;
+
+        if (rec.recordType === 'url') {
+          // URL records strip common prefixes into a 1-byte identifier code in NDEF RTD URI
+          const uriStr = String(rec.data || '');
+          const prefixes = ['http://www.', 'https://www.', 'http://', 'https://'];
+          const matched = prefixes.find((p) => uriStr.startsWith(p));
+          const remainder = matched ? uriStr.slice(matched.length) : uriStr;
+          payloadBytes = 1 + textEncoder.encode(remainder).length;
+        } else if (rec.recordType === 'text') {
+          const langBytes = textEncoder.encode(rec.lang || 'en').length;
+          const textBytes = textEncoder.encode(String(rec.data || '')).length;
+          // 1 status byte (encoding + lang length) + lang + text
+          payloadBytes = 1 + langBytes + textBytes;
+        } else {
+          // mime or binary data
+          if (rec.data instanceof Uint8Array || ArrayBuffer.isView(rec.data)) {
+            payloadBytes = rec.data.byteLength;
+          } else if (rec.data instanceof ArrayBuffer) {
+            payloadBytes = rec.data.byteLength;
+          } else {
+            payloadBytes = textEncoder.encode(String(rec.data || '')).length;
+          }
+        }
+
+        const typeBytes =
+          rec.recordType === 'url'
+            ? 1 // 'U'
+            : rec.recordType === 'text'
+              ? 1 // 'T'
+              : textEncoder.encode(rec.mediaType || 'application/octet-stream').length;
+
+        // Short record header (1 byte) + type length (1 byte) + payload length (1 byte) + type + payload
+        const recordOverhead = 3;
+        recordsTotal += recordOverhead + typeBytes + payloadBytes;
+      }
+
+      // Add NDEF Message TLV wrapper (Type byte + Length byte + Terminator 0xFE)
+      const tlvOverhead = recordsTotal > 0 ? 3 : 0;
+      return recordsTotal + tlvOverhead;
+    }
+
+    /**
+     * Formats records into a clean JSON representation for the live encoded preview.
+     */
+    function formatRecordsForPreview(message) {
+      const serializable = (message.records || []).map((rec) => {
+        let decodedData = rec.data;
+        if (rec.data instanceof Uint8Array) {
+          decodedData = textDecoder.decode(rec.data);
+        }
+        const entry = {
+          recordType: rec.recordType,
+        };
+        if (rec.mediaType) entry.mediaType = rec.mediaType;
+        if (rec.lang) entry.lang = rec.lang;
+        entry.data = decodedData;
+        return entry;
+      });
+      return JSON.stringify({ records: serializable }, null, 2);
+    }
+
+    /**
+     * Updates the byte budget meter, progress bar, capacity warning, and preview code.
+     */
+    function updateCapacityAndPreview() {
+      const message = buildNdefMessageFromForm();
+      const usedBytes = calculateNdefByteSize(message);
+      const capBytes = state.capacityBytes;
+      const remaining = capBytes - usedBytes;
+      const pct = capBytes > 0 ? Math.min(100, (usedBytes / capBytes) * 100) : 0;
+      const isOver = usedBytes > capBytes;
+      const isNear = !isOver && pct >= 80;
+
+      dom.payloadByteCount.textContent = `${usedBytes} B`;
+      dom.tagCapacityCount.textContent = `${capBytes} B`;
+      dom.remainingByteCount.textContent = `${remaining >= 0 ? '+' : ''}${remaining} B`;
+
+      dom.remainingByteCount.classList.remove('text-emerald-400', 'text-amber-400', 'text-rose-400');
+      dom.capacityProgressBar.classList.remove('bg-emerald-500', 'bg-amber-400', 'bg-rose-500');
+
+      if (isOver) {
+        dom.remainingByteCount.classList.add('text-rose-400');
+        dom.capacityProgressBar.classList.add('bg-rose-500');
+        dom.capacityWarningBox.classList.remove('hidden');
+        dom.capacityWarningText.textContent = `Payload is ${usedBytes} B, which exceeds the selected tag's ${capBytes} B capacity by ${Math.abs(remaining)} B. Switch to a larger NTAG preset or shorten the payload.`;
+      } else if (isNear) {
+        dom.remainingByteCount.classList.add('text-amber-400');
+        dom.capacityProgressBar.classList.add('bg-amber-400');
+        dom.capacityWarningBox.classList.add('hidden');
+      } else {
+        dom.remainingByteCount.classList.add('text-emerald-400');
+        dom.capacityProgressBar.classList.add('bg-emerald-500');
+        dom.capacityWarningBox.classList.add('hidden');
+      }
+
+      dom.capacityProgressBar.style.width = `${pct}%`;
+      dom.encodedPreviewCode.textContent = formatRecordsForPreview(message);
+    }
+
+    /**
+     * Updates capability indicators and browser requirement messaging.
+     */
+    function updateCapabilityUI() {
+      const hasNdef = state.nfcSupported;
+      const secure = state.isSecureContext;
+      const sim = state.simulateMode;
+
+      dom.contextBadge.textContent = secure ? 'SECURE CONTEXT (HTTPS)' : 'INSECURE CONTEXT';
+      dom.contextBadge.className = secure
+        ? 'font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/30 text-emerald-300 self-start sm:self-auto shrink-0'
+        : 'font-mono text-[11px] px-2 py-0.5 rounded bg-rose-950/70 border border-rose-500/30 text-rose-300 self-start sm:self-auto shrink-0';
+
+      dom.headerStatusDot.classList.remove('bg-emerald-400', 'bg-amber-400', 'bg-sky-400', 'bg-rose-500');
+      dom.nfcCapabilityPill.className =
+        'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border';
+
+      if (sim) {
+        dom.headerStatusDot.classList.add('bg-sky-400');
+        dom.nfcCapabilityPill.classList.add('bg-sky-950/70', 'border-sky-500/40', 'text-sky-200');
+        dom.nfcCapabilityPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400"></span><span>Demo / Simulate Mode Active</span>`;
+      } else if (hasNdef && secure) {
+        dom.headerStatusDot.classList.add('bg-emerald-400');
+        dom.nfcCapabilityPill.classList.add('bg-emerald-950/70', 'border-emerald-500/40', 'text-emerald-200');
+        dom.nfcCapabilityPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Web NFC Ready (NDEFReader)</span>`;
+      } else if (hasNdef && !secure) {
+        dom.headerStatusDot.classList.add('bg-amber-400');
+        dom.nfcCapabilityPill.classList.add('bg-amber-950/70', 'border-amber-500/40', 'text-amber-200');
+        dom.nfcCapabilityPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>HTTPS Required for Web NFC</span>`;
+      } else {
+        dom.headerStatusDot.classList.add('bg-amber-400');
+        dom.nfcCapabilityPill.classList.add('bg-hardware-800', 'border-hardware-700', 'text-slate-300');
+        dom.nfcCapabilityPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Web NFC Unavailable in Browser</span>`;
+      }
+
+      if (!hasNdef || !secure) {
+        dom.environmentBannerText.innerHTML =
+          '<strong>Browser & Device Note:</strong> Web NFC requires <strong>HTTPS</strong> and is primarily supported on <strong>Chrome for Android</strong>. Desktop and iOS browsers do not expose <code>NDEFReader</code>—toggle <strong>Simulate / Demo Mode</strong> above to test full write, read, and byte-budget workflows.';
+      } else {
+        dom.environmentBannerText.innerHTML =
+          '<strong>Hardware Ready:</strong> <code>NDEFReader</code> is available in this secure context. Ensure NFC is enabled in your Android device settings and hold your tag against the back antenna zone when prompted.';
+      }
+
+      // Show/hide simulation tap helper buttons
+      dom.simTapControls.classList.toggle('hidden', !(sim && state.operation !== null));
+    }
+
+    /**
+     * Updates the RF console status box and button states.
+     */
+    function setRfStatus(mode, title, message, tone = 'neutral') {
+      state.operation = mode; // null | 'writing' | 'reading'
+
+      dom.rfStateBadge.textContent =
+        mode === 'writing' ? 'WRITING...' : mode === 'reading' ? 'SCANNING...' : state.simulateMode ? 'DEMO READY' : 'IDLE';
+
+      dom.rfStateBadge.className = 'font-mono text-[11px] uppercase px-2.5 py-1 rounded-full border';
+      if (mode === 'writing') {
+        dom.rfStateBadge.classList.add('bg-sky-950', 'text-sky-300', 'border-sky-500/40');
+      } else if (mode === 'reading') {
+        dom.rfStateBadge.classList.add('bg-emerald-950', 'text-emerald-300', 'border-emerald-500/40');
+      } else {
+        dom.rfStateBadge.classList.add('bg-hardware-800', 'text-slate-300', 'border-hardware-700');
+      }
+
+      dom.statusTitle.textContent = title;
+      dom.statusMessage.textContent = message;
+
+      dom.statusTitle.classList.remove('text-white', 'text-sky-300', 'text-emerald-300', 'text-rose-300', 'text-amber-300');
+      if (tone === 'success') dom.statusTitle.classList.add('text-emerald-300');
+      else if (tone === 'error') dom.statusTitle.classList.add('text-rose-300');
+      else if (tone === 'active') dom.statusTitle.classList.add('text-sky-300');
+      else if (tone === 'warn') dom.statusTitle.classList.add('text-amber-300');
+      else dom.statusTitle.classList.add('text-white');
+
+      const isBusy = mode !== null;
+      dom.statusPulseRing.classList.toggle('hidden', !isBusy);
+      dom.cancelOperationBtn.classList.toggle('hidden', !isBusy);
+      dom.writeTagBtn.disabled = isBusy;
+      dom.readTagBtn.disabled = isBusy;
+      dom.readTagBtnLabel.textContent = mode === 'reading' ? 'Scanning Tag...' : 'Read Tag';
+
+      dom.simTapControls.classList.toggle('hidden', !(state.simulateMode && isBusy));
+    }
+
+    /**
+     * Cancels any active real NFC AbortController or simulated pending operation.
+     */
+    function cancelActiveOperation(reasonText = 'Operation cancelled by user.') {
+      if (state.abortController) {
+        try {
+          state.abortController.abort();
+        } catch (err) {
+          // Ignore abort errors
+        }
+        state.abortController = null;
+      }
+      setRfStatus(null, 'Operation Cancelled', reasonText, 'neutral');
+    }
+
+    /**
+     * Switches active NDEF record builder tab and panel.
+     */
+    function selectRecordType(type) {
+      state.recordType = type;
+
+      dom.recordTabs.forEach((tab) => {
+        const active = tab.dataset.recordType === type;
+        tab.setAttribute('aria-selected', String(active));
+        if (active) {
+          tab.className =
+            'record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 bg-sky-600 text-white shadow';
+        } else {
+          tab.className =
+            'record-tab px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 hover:bg-hardware-800/70';
+        }
+      });
+
+      dom.recordPanels.forEach((panel) => {
+        panel.classList.toggle('hidden', panel.id !== `panel-${type}`);
+      });
+
+      updateCapacityAndPreview();
+    }
+
+    /**
+     * Selects an NTAG capacity preset in bytes.
+     */
+    function selectCapacityPreset(bytes) {
+      state.capacityBytes = Number(bytes);
+      dom.capacityBtns.forEach((btn) => {
+        const selected = Number(btn.dataset.preset) === state.capacityBytes;
+        btn.className = selected
+          ? 'capacity-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium transition cursor-pointer bg-sky-600 text-white'
+          : 'capacity-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium transition cursor-pointer text-slate-400 hover:text-white';
+      });
+      updateCapacityAndPreview();
+    }
+
+    /**
+     * Loads a saved history entry or inspected record back into the builder.
+     */
+    function loadEntryIntoBuilder(entry) {
+      if (!entry) return;
+      const targetType = entry.recordType || 'text';
+      selectRecordType(targetType);
+
+      if (targetType === 'url') {
+        dom.urlInput.value = entry.rawValue || entry.dataText || '';
+      } else if (targetType === 'text') {
+        dom.textLangInput.value = entry.lang || 'en';
+        dom.textContentInput.value = entry.rawValue || entry.dataText || '';
+      } else if (targetType === 'wifi' && entry.wifiMeta) {
+        dom.wifiSsidInput.value = entry.wifiMeta.ssid || '';
+        dom.wifiAuthSelect.value = entry.wifiMeta.auth || 'WPA';
+        dom.wifiPasswordInput.value = entry.wifiMeta.password || '';
+        dom.wifiHiddenCheckbox.checked = Boolean(entry.wifiMeta.hidden);
+        dom.wifiEncodeMode.value = entry.wifiMeta.encodeMode || 'text';
+      } else if (targetType === 'vcard' && entry.vcardMeta) {
+        dom.vcardNameInput.value = entry.vcardMeta.name || '';
+        dom.vcardOrgInput.value = entry.vcardMeta.org || '';
+        dom.vcardPhoneInput.value = entry.vcardMeta.phone || '';
+        dom.vcardEmailInput.value = entry.vcardMeta.email || '';
+        dom.vcardUrlInput.value = entry.vcardMeta.url || '';
+      } else if (targetType === 'mime') {
+        dom.mimeTypeInput.value = entry.mediaType || 'application/json';
+        dom.mimePayloadInput.value = entry.rawValue || entry.dataText || '';
+      } else {
+        // Fallback for arbitrary inspected records
+        selectRecordType('text');
+        dom.textContentInput.value = entry.dataText || '';
+      }
+
+      updateCapacityAndPreview();
+      setRfStatus(null, 'Loaded into Builder', 'Payload populated into the NDEF Record Builder.', 'active');
+    }
+
+    /**
+     * Captures structured metadata for the current form so re-loading from history preserves fields.
+     */
+    function captureCurrentFormSnapshot() {
+      const type = state.recordType;
+      const msg = buildNdefMessageFromForm();
+      const bytes = calculateNdefByteSize(msg);
+      const snapshot = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        recordType: type,
+        category: msg.category,
+        summaryLabel: msg.summaryLabel,
+        bytes,
+        readOnly: dom.makeReadOnlyToggle.checked,
+        simulated: state.simulateMode,
+      };
+
+      if (type === 'url') {
+        snapshot.rawValue = dom.urlInput.value;
+      } else if (type === 'text') {
+        snapshot.lang = dom.textLangInput.value;
+        snapshot.rawValue = dom.textContentInput.value;
+      } else if (type === 'wifi') {
+        snapshot.wifiMeta = {
+          ssid: dom.wifiSsidInput.value,
+          auth: dom.wifiAuthSelect.value,
+          password: dom.wifiPasswordInput.value,
+          hidden: dom.wifiHiddenCheckbox.checked,
+          encodeMode: dom.wifiEncodeMode.value,
+        };
+      } else if (type === 'vcard') {
+        snapshot.vcardMeta = {
+          name: dom.vcardNameInput.value,
+          org: dom.vcardOrgInput.value,
+          phone: dom.vcardPhoneInput.value,
+          email: dom.vcardEmailInput.value,
+          url: dom.vcardUrlInput.value,
+        };
+      } else if (type === 'mime') {
+        snapshot.mediaType = dom.mimeTypeInput.value;
+        snapshot.rawValue = dom.mimePayloadInput.value;
+      }
+
+      return snapshot;
+    }
+
+    /**
+     * Saves a write event to `localStorage` and refreshes the Recent Tag Log UI.
+     */
+    function addHistoryEntry(entry) {
+      state.history = [entry, ...state.history.filter((h) => h.id !== entry.id)].slice(0, 20);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history));
+      } catch (err) {
+        // Ignore storage quota or privacy mode errors
+      }
+      renderHistoryList();
+    }
+
+    /**
+     * Loads history entries from `localStorage`.
+     */
+    function loadHistoryFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          state.history = parsed;
+        }
+      } catch (err) {
+        state.history = [];
+      }
+    }
+
+    /**
+     * Renders the Recent Tag Log / Presets list.
+     */
+    function renderHistoryList() {
+      dom.historyList.innerHTML = '';
+
+      if (!state.history.length) {
+        dom.historyList.innerHTML = `
+          <div class="rounded-xl bg-hardware-950/70 border border-dashed border-hardware-800 p-5 text-center text-xs text-slate-400">
+            No written tags logged yet. Completed writes will appear here for one-click reload or re-write.
+          </div>
+        `;
+        return;
+      }
+
+      state.history.forEach((item) => {
+        const card = document.createElement('div');
+        card.className =
+          'rounded-xl bg-hardware-950/90 border border-hardware-800 hover:border-hardware-700 p-3 transition flex flex-col gap-2';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between gap-2';
+
+        const badges = document.createElement('div');
+        badges.className = 'flex flex-wrap items-center gap-1.5';
+
+        const catBadge = document.createElement('span');
+        catBadge.className =
+          'font-mono text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30';
+        catBadge.textContent = item.category || 'NDEF';
+        badges.appendChild(catBadge);
+
+        const byteBadge = document.createElement('span');
+        byteBadge.className =
+          'font-mono text-[10px] px-2 py-0.5 rounded bg-hardware-800 text-slate-300 border border-hardware-700';
+        byteBadge.textContent = `${item.bytes ?? 0} B`;
+        badges.appendChild(byteBadge);
+
+        if (item.readOnly) {
+          const roBadge = document.createElement('span');
+          roBadge.className =
+            'font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          roBadge.textContent = 'LOCKED';
+          badges.appendChild(roBadge);
+        }
+
+        if (item.simulated) {
+          const simBadge = document.createElement('span');
+          simBadge.className =
+            'font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30';
+          simBadge.textContent = 'DEMO';
+          badges.appendChild(simBadge);
+        }
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'font-mono text-[10px] text-slate-500 shrink-0';
+        timeEl.textContent = item.timestamp || '';
+
+        topRow.appendChild(badges);
+        topRow.appendChild(timeEl);
+
+        const summaryEl = document.createElement('div');
+        summaryEl.className = 'text-xs font-medium text-slate-200 truncate';
+        summaryEl.textContent = item.summaryLabel || 'NDEF Payload';
+
+        const actionsRow = document.createElement('div');
+        actionsRow.className = 'flex items-center gap-2 pt-0.5';
+
+        const loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className =
+          'px-2.5 py-1 rounded-lg text-[11px] font-medium bg-hardware-800 hover:bg-hardware-700 text-slate-200 border border-hardware-700 transition cursor-pointer';
+        loadBtn.textContent = 'Load';
+        loadBtn.addEventListener('click', () => loadEntryIntoBuilder(item));
+
+        const rewriteBtn = document.createElement('button');
+        rewriteBtn.type = 'button';
+        rewriteBtn.className =
+          'px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 transition cursor-pointer';
+        rewriteBtn.textContent = 'Load & Write';
+        rewriteBtn.addEventListener('click', () => {
+          loadEntryIntoBuilder(item);
+          handleWriteToTag();
+        });
+
+        actionsRow.appendChild(loadBtn);
+        actionsRow.appendChild(rewriteBtn);
+
+        card.appendChild(topRow);
+        card.appendChild(summaryEl);
+        card.appendChild(actionsRow);
+        dom.historyList.appendChild(card);
+      });
+    }
+
+    /**
+     * Decodes an `NDEFRecord` from a real `NDEFReadingEvent` into a displayable structure.
+     */
+    function decodeHardwareRecord(record) {
+      let dataText = '';
+      try {
+        if (record.recordType === 'text') {
+          const decoder = new TextDecoder(record.encoding || 'utf-8');
+          dataText = decoder.decode(record.data);
+        } else if (record.recordType === 'url' || record.recordType === 'smart-poster' || record.recordType === 'absolute-url') {
+          dataText = textDecoder.decode(record.data);
+        } else if (record.data && (record.data instanceof DataView || ArrayBuffer.isView(record.data))) {
+          dataText = textDecoder.decode(record.data);
+        } else if (record.data instanceof ArrayBuffer) {
+          dataText = textDecoder.decode(new Uint8Array(record.data));
+        } else if (typeof record.data === 'string') {
+          dataText = record.data;
+        } else {
+          dataText = '[Binary / Non-text NDEF payload]';
+        }
+      } catch (err) {
+        dataText = '[Unable to decode record bytes]';
+      }
+
+      return {
+        recordType: record.recordType || 'unknown',
+        mediaType: record.mediaType || null,
+        encoding: record.encoding || null,
+        lang: record.lang || null,
+        dataText,
+      };
+    }
+
+    /**
+     * Renders scanned tag data inside the Tag Inspector card.
+     */
+    function renderInspectedTag(tagData) {
+      state.inspectedTag = tagData;
+      dom.inspectedTagEmpty.classList.add('hidden');
+      dom.inspectedTagDetails.classList.remove('hidden');
+      dom.loadInspectedToBuilderBtn.classList.remove('hidden');
+
+      dom.inspectedSerial.textContent = tagData.serialNumber || 'Unknown UID';
+      dom.inspectedTimestamp.textContent = tagData.timestamp || '';
+      dom.inspectedRecordsList.innerHTML = '';
+
+      if (!tagData.records || !tagData.records.length) {
+        dom.inspectedRecordsList.innerHTML = `
+          <div class="rounded-xl bg-hardware-950 border border-hardware-800 p-3 text-xs text-slate-400">
+            Tag is blank or contains no readable NDEF records.
+          </div>
+        `;
+        return;
+      }
+
+      tagData.records.forEach((rec, idx) => {
+        const box = document.createElement('div');
+        box.className = 'rounded-xl bg-hardware-950 border border-hardware-800 p-3 space-y-1.5';
+
+        const header = document.createElement('div');
+        header.className = 'flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono';
+
+        const typeBadge = document.createElement('span');
+        typeBadge.className = 'px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        typeBadge.textContent = `#${idx + 1} · ${rec.recordType}${rec.mediaType ? ` (${rec.mediaType})` : ''}`;
+
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'text-slate-400';
+        metaSpan.textContent = rec.lang ? `lang="${rec.lang}"` : rec.encoding ? rec.encoding : '';
+
+        header.appendChild(typeBadge);
+        header.appendChild(metaSpan);
+
+        const bodyPre = document.createElement('pre');
+        bodyPre.className = 'text-xs font-mono text-slate-100 whitespace-pre-wrap break-all bg-hardware-900/80 rounded-lg p-2 border border-hardware-800/80';
+        bodyPre.textContent = rec.dataText;
+
+        box.appendChild(header);
+        box.appendChild(bodyPre);
+        dom.inspectedRecordsList.appendChild(box);
+      });
+    }
+
+    /**
+     * Completes a write operation (either real or simulated) and records history.
+     */
+    function finalizeWriteSuccess(snapshot, isSimulated = false) {
+      addHistoryEntry(snapshot);
+      const lockNote = snapshot.readOnly ? ' Tag has been marked READ-ONLY.' : '';
+      setRfStatus(
+        null,
+        isSimulated ? 'Simulated Write Complete' : 'Tag Written Successfully',
+        `${snapshot.category} (${snapshot.bytes} B) written.${lockNote}`,
+        'success'
+      );
+
+      // Also mirror written payload into Tag Inspector for instant verification
+      const previewRecords = (buildNdefMessageFromForm().records || []).map((r) => ({
+        recordType: r.recordType,
+        mediaType: r.mediaType || null,
+        encoding: 'utf-8',
+        lang: r.lang || null,
+        dataText: r.data instanceof Uint8Array ? textDecoder.decode(r.data) : String(r.data),
+      }));
+
+      renderInspectedTag({
+        serialNumber: isSimulated ? '04:SIM:DEMO:TAG:01' : 'Written Tag',
+        timestamp: new Date().toLocaleTimeString(),
+        records: previewRecords,
+      });
+    }
+
+    /**
+     * Handles "Write to Tag" using `NDEFReader.write()` or Demo Simulation.
+     */
+    async function handleWriteToTag() {
+      if (state.operation !== null) return;
+
+      const message = buildNdefMessageFromForm();
+      const byteSize = calculateNdefByteSize(message);
+      const makeReadOnly = dom.makeReadOnlyToggle.checked;
+
+      if (byteSize > state.capacityBytes) {
+        setRfStatus(
+          null,
+          'Payload Exceeds Capacity',
+          `Current payload is ${byteSize} B, exceeding the ${state.capacityBytes} B tag preset. Reduce payload size or choose a larger tag preset first.`,
+          'warn'
+        );
+        return;
+      }
+
+      const snapshot = captureCurrentFormSnapshot();
+
+      if (state.simulateMode) {
+        setRfStatus(
+          'writing',
+          'Waiting for Simulated Tag Tap...',
+          `Ready to write ${byteSize} B${makeReadOnly ? ' and lock tag as READ-ONLY' : ''}. Click "Simulate Tag Tap Now" below.`,
+          'active'
+        );
+        return;
+      }
+
+      if (!('NDEFReader' in window)) {
+        setRfStatus(
+          null,
+          'Web NFC Not Supported',
+          'NDEFReader is not available in this browser. Enable "Simulate / Demo Mode" above to test the write workflow.',
+          'warn'
+        );
+        return;
+      }
+
+      if (!window.isSecureContext) {
+        setRfStatus(
+          null,
+          'HTTPS Required',
+          'Web NFC requires a secure HTTPS context. Serve this page over HTTPS or enable Simulate / Demo Mode.',
+          'error'
+        );
+        return;
+      }
+
+      try {
+        const controller = new AbortController();
+        state.abortController = controller;
+        const ndef = new window.NDEFReader();
+
+        setRfStatus(
+          'writing',
+          'Hold Tag Near Device...',
+          `Tap an NFC tag against your device to write ${byteSize} B${makeReadOnly ? ' and lock it read-only' : ''}.`,
+          'active'
+        );
+
+        await ndef.write({ records: message.records }, { signal: controller.signal });
+
+        if (makeReadOnly) {
+          setRfStatus(
+            'writing',
+            'Locking Tag Read-Only...',
+            'Payload written. Keep tag in range while applying read-only lock.',
+            'active'
+          );
+          await ndef.makeReadOnly({ signal: controller.signal });
+        }
+
+        state.abortController = null;
+        finalizeWriteSuccess(snapshot, false);
+      } catch (err) {
+        state.abortController = null;
+        if (err && err.name === 'AbortError') {
+          setRfStatus(null, 'Write Cancelled', 'NFC write operation was cancelled.', 'neutral');
+        } else if (err && err.name === 'NotAllowedError') {
+          setRfStatus(
+            null,
+            'Permission Denied',
+            'NFC permission was denied or blocked by the browser/device.',
+            'error'
+          );
+        } else {
+          setRfStatus(
+            null,
+            'Write Failed',
+            err && err.message ? err.message : 'Unable to write NDEF message to the tag.',
+            'error'
+          );
+        }
+      }
+    }
+
+    /**
+     * Handles "Read Tag" using `NDEFReader.scan()` or Demo Simulation.
+     */
+    async function handleReadTag() {
+      if (state.operation !== null) return;
+
+      if (state.simulateMode) {
+        setRfStatus(
+          'reading',
+          'Waiting for Simulated Tag Tap...',
+          'Scanning simulated RF field. Click "Simulate Tag Tap Now" to read sample NDEF records.',
+          'active'
+        );
+        return;
+      }
+
+      if (!('NDEFReader' in window)) {
+        setRfStatus(
+          null,
+          'Web NFC Not Supported',
+          'NDEFReader is not available in this browser. Enable "Simulate / Demo Mode" to test tag scanning.',
+          'warn'
+        );
+        return;
+      }
+
+      if (!window.isSecureContext) {
+        setRfStatus(
+          null,
+          'HTTPS Required',
+          'Web NFC scanning requires a secure HTTPS context.',
+          'error'
+        );
+        return;
+      }
+
+      try {
+        const controller = new AbortController();
+        state.abortController = controller;
+        const ndef = new window.NDEFReader();
+
+        ndef.addEventListener(
+          'reading',
+          (event) => {
+            const decodedRecords = Array.from(event.message?.records || []).map(decodeHardwareRecord);
+            renderInspectedTag({
+              serialNumber: event.serialNumber || 'Not exposed',
+              timestamp: new Date().toLocaleTimeString(),
+              records: decodedRecords,
+            });
+
+            setRfStatus(
+              null,
+              'Tag Read Complete',
+              `Read ${decodedRecords.length} NDEF record(s) from tag (${event.serialNumber || 'UID N/A'}).`,
+              'success'
+            );
+
+            // Stop scan after reading a tag cleanly
+            try {
+              controller.abort();
+            } catch (e) {}
+            state.abortController = null;
+          },
+          { once: true }
+        );
+
+        ndef.addEventListener(
+          'readingerror',
+          () => {
+            state.abortController = null;
+            setRfStatus(
+              null,
+              'Tag Read Error',
+              'Could not decode NDEF data from the tapped tag. The tag may be unformatted or damaged.',
+              'error'
+            );
+          },
+          { once: true }
+        );
+
+        setRfStatus(
+          'reading',
+          'Tap a Tag to Read...',
+          'Hold an NFC tag near your device antenna to inspect its records.',
+          'active'
+        );
+
+        await ndef.scan({ signal: controller.signal });
+      } catch (err) {
+        state.abortController = null;
+        if (err && err.name === 'AbortError') {
+          setRfStatus(null, 'Scan Stopped', 'NFC scan was stopped.', 'neutral');
+        } else {
+          setRfStatus(
+            null,
+            'Scan Failed',
+            err && err.message ? err.message : 'Unable to start NFC scan.',
+            'error'
+          );
+        }
+      }
+    }
+
+    /**
+     * Triggers a simulated tag tap when in Simulate / Demo Mode.
+     */
+    function triggerSimulatedTap() {
+      if (!state.simulateMode || !state.operation) return;
+
+      if (state.operation === 'writing') {
+        const snapshot = captureCurrentFormSnapshot();
+        finalizeWriteSuccess(snapshot, true);
+      } else if (state.operation === 'reading') {
+        // If user already wrote something in demo mode, include latest history item or sample tag
+        const latestDemo = state.history.find((h) => h.simulated);
+        if (latestDemo) {
+          const msg = buildNdefMessageFromForm();
+          const records = (msg.records || []).map((r) => ({
+            recordType: r.recordType,
+            mediaType: r.mediaType || null,
+            encoding: 'utf-8',
+            lang: r.lang || null,
+            dataText: r.data instanceof Uint8Array ? textDecoder.decode(r.data) : String(r.data),
+          }));
+          renderInspectedTag({
+            serialNumber: '04:SIM:9B:44:12:80:01',
+            timestamp: new Date().toLocaleTimeString(),
+            records,
+          });
+        } else {
+          renderInspectedTag({
+            ...DEMO_SCANNED_TAG,
+            timestamp: new Date().toLocaleTimeString(),
+          });
+        }
+
+        setRfStatus(
+          null,
+          'Simulated Tag Scanned',
+          'Decoded NDEF records displayed in the Tag Inspector.',
+          'success'
+        );
+      }
+    }
+
+    /**
+     * Triggers a simulated RF error in Demo Mode for testing error UI states.
+     */
+    function triggerSimulatedError() {
+      if (!state.simulateMode || !state.operation) return;
+      const wasWriting = state.operation === 'writing';
+      setRfStatus(
+        null,
+        wasWriting ? 'Simulated Write Error (NetworkError)' : 'Simulated Read Error (NotFoundError)',
+        wasWriting
+          ? 'Simulated RF field drop while writing NDEF sectors. Move tag closer and retry.'
+          : 'Simulated unformatted or out-of-range tag in RF field.',
+        'error'
+      );
+    }
+
+    /**
+     * Resets all record builder inputs to sensible defaults.
+     */
+    function resetBuilderFields() {
+      dom.urlInput.value = 'https://example.com';
+      dom.textLangInput.value = 'en';
+      dom.textContentInput.value = '';
+      dom.wifiSsidInput.value = '';
+      dom.wifiAuthSelect.value = 'WPA';
+      dom.wifiPasswordInput.value = '';
+      dom.wifiHiddenCheckbox.checked = false;
+      dom.wifiEncodeMode.value = 'text';
+      dom.vcardNameInput.value = '';
+      dom.vcardOrgInput.value = '';
+      dom.vcardPhoneInput.value = '';
+      dom.vcardEmailInput.value = '';
+      dom.vcardUrlInput.value = '';
+      dom.mimeTypeInput.value = 'application/json';
+      dom.mimePayloadInput.value = '{}';
+      updateCapacityAndPreview();
+    }
+
+    /**
+     * Copies the encoded payload preview using an iframe-safe fallback.
+     */
+    function copyEncodedPayload() {
+      const text = dom.encodedPreviewCode.textContent || '';
+      const tempTextarea = document.createElement('textarea');
+      tempTextarea.value = text;
+      tempTextarea.setAttribute('readonly', '');
+      tempTextarea.style.position = 'fixed';
+      tempTextarea.style.left = '-9999px';
+      document.body.appendChild(tempTextarea);
+      tempTextarea.select();
+
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (err) {
+        copied = false;
+      }
+      document.body.removeChild(tempTextarea);
+
+      if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+
+      dom.copyPayloadLabel.textContent = 'Copied!';
+      setTimeout(() => {
+        dom.copyPayloadLabel.textContent = 'Copy Payload';
+      }, 1500);
+    }
+
+    /**
+     * Binds all event listeners across tabs, inputs, presets, and RF controls.
+     */
+    function bindEvents() {
+      // Simulation mode toggle
+      dom.simModeToggle.addEventListener('change', (e) => {
+        if (state.operation) {
+          cancelActiveOperation('Switched mode; active operation was cancelled.');
+        }
+        state.simulateMode = Boolean(e.target.checked);
+        updateCapabilityUI();
+        setRfStatus(
+          null,
+          state.simulateMode ? 'Simulate / Demo Mode Enabled' : 'Hardware Mode Active',
+          state.simulateMode
+            ? 'You can now test Write Tag and Read Tag flows without physical NFC hardware.'
+            : 'Using live Web NFC hardware API when supported.',
+          state.simulateMode ? 'active' : 'neutral'
+        );
+      });
+
+      // Record type tabs
+      dom.recordTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          selectRecordType(tab.dataset.recordType);
+        });
+      });
+
+      // Capacity presets
+      dom.capacityBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectCapacityPreset(btn.dataset.preset);
+        });
+      });
+
+      // Live updates on any form input change
+      const watchedInputs = [
+        dom.urlInput,
+        dom.textLangInput,
+        dom.textContentInput,
+        dom.wifiSsidInput,
+        dom.wifiAuthSelect,
+        dom.wifiPasswordInput,
+        dom.wifiHiddenCheckbox,
+        dom.wifiEncodeMode,
+        dom.vcardNameInput,
+        dom.vcardOrgInput,
+        dom.vcardPhoneInput,
+        dom.vcardEmailInput,
+        dom.vcardUrlInput,
+        dom.mimeTypeInput,
+        dom.mimePayloadInput,
+      ];
+
+      watchedInputs.forEach((el) => {
+        el.addEventListener('input', updateCapacityAndPreview);
+        el.addEventListener('change', updateCapacityAndPreview);
+      });
+
+      // Wi-Fi password reveal toggle
+      dom.toggleWifiPassBtn.addEventListener('click', () => {
+        const isPass = dom.wifiPasswordInput.type === 'password';
+        dom.wifiPasswordInput.type = isPass ? 'text' : 'password';
+        dom.toggleWifiPassBtn.textContent = isPass ? 'Hide' : 'Show';
+      });
+
+      // JSON minify / pretty toggle
+      dom.formatJsonBtn.addEventListener('click', () => {
+        const raw = dom.mimePayloadInput.value.trim();
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          const pretty = JSON.stringify(parsed, null, 2);
+          const compact = JSON.stringify(parsed);
+          dom.mimePayloadInput.value = dom.mimePayloadInput.value === pretty ? compact : pretty;
+          updateCapacityAndPreview();
+        } catch (err) {
+          setRfStatus(null, 'Invalid JSON', 'Payload is not valid JSON, so formatting was skipped.', 'warn');
+        }
+      });
+
+      dom.clearFormBtn.addEventListener('click', resetBuilderFields);
+      dom.copyPayloadBtn.addEventListener('click', copyEncodedPayload);
+
+      // RF Read / Write / Cancel
+      dom.writeTagBtn.addEventListener('click', handleWriteToTag);
+      dom.readTagBtn.addEventListener('click', handleReadTag);
+      dom.cancelOperationBtn.addEventListener('click', () => cancelActiveOperation());
+
+      // Simulation tap & error buttons
+      dom.simSimulateTapBtn.addEventListener('click', triggerSimulatedTap);
+      dom.simSimulateErrorBtn.addEventListener('click', triggerSimulatedError);
+
+      // Load inspected record into builder
+      dom.loadInspectedToBuilderBtn.addEventListener('click', () => {
+        if (!state.inspectedTag || !state.inspectedTag.records.length) return;
+        const first = state.inspectedTag.records[0];
+        loadEntryIntoBuilder({
+          recordType: first.recordType,
+          lang: first.lang || 'en',
+          mediaType: first.mediaType || 'application/json',
+          dataText: first.dataText,
+          rawValue: first.dataText,
+        });
+      });
+
+      // Clear history log
+      dom.clearHistoryBtn.addEventListener('click', () => {
+        state.history = [];
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (err) {}
+        renderHistoryList();
+      });
+    }
+
+    /**
+     * Initializes the application on DOM ready.
+     */
+    function init() {
+      loadHistoryFromStorage();
+      renderHistoryList();
+
+      // Default to Simulate Mode if Web NFC isn't available or not in a secure context,
+      // while keeping the toggle clearly visible so users can switch anytime.
+      if (!state.nfcSupported || !state.isSecureContext) {
+        state.simulateMode = true;
+        dom.simModeToggle.checked = true;
+      }
+
+      bindEvents();
+      updateCapabilityUI();
+      updateCapacityAndPreview();
+      setRfStatus(
+        null,
+        state.simulateMode ? 'Demo / Simulate Mode Ready' : 'Ready for NFC Tag',
+        state.simulateMode
+          ? 'Web NFC was not detected in this environment, so Simulate Mode is active. Test writing or reading below.'
+          : 'Configure your NDEF record and tap Write to Tag or Read Tag.',
+        state.simulateMode ? 'active' : 'neutral'
+      );
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
